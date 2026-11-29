@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id_roli     Int           @id @default(autoincrement())
+  nazwa_roli  String        @unique @db.VarChar(50)
+  uzytkownicy Uzytkownicy[]
+}
+
+model Uzytkownicy {
+  id_uzytkownika   Int                @id @default(autoincrement())
+  id_roli          Int
+  id_druzyny       Int?
+  email            String             @unique @db.VarChar(100)
+  haslo            String             @db.VarChar(255)
+  nick             String             @unique @db.VarChar(50)
+  imie             String             @db.VarChar(50)
+  nazwisko         String             @db.VarChar(50)
+  data_rejestracji DateTime           @default(now())
+  rola             Role               @relation(fields: [id_roli], references: [id_roli], map: "fk_uzytkownicy_rola")
+  druzyna          Druzyny?           @relation("CzlonkowieDruzyny", fields: [id_druzyny], references: [id_druzyny], map: "fk_uzytkownicy_druzyna")
+  turnieje         Turnieje[]
+  statystyki_meczu Statystyki_meczu[]
+}
+
+model Druzyny {
+  id_druzyny      Int           @id @default(autoincrement())
+  nazwa_druzyny   String        @unique @db.VarChar(50)
+  tag_druzyny     String        @db.VarChar(10)
+  logo_url        String?       @db.VarChar(255)
+  data_utworzenia DateTime      @default(now())
+  czlonkowie      Uzytkownicy[] @relation("CzlonkowieDruzyny")
+  rejestracje     Rejestracje[]
+  mecze_jako_1    Mecze[]       @relation("Druzyna1")
+  mecze_jako_2    Mecze[]       @relation("Druzyna2")
+  wygrane_mecze   Mecze[]       @relation("ZwyciezcaMeczu")
+  wygrane_nagrody Nagrody[]
+}
+
+model Ustawienia {
+  id_ustawien      Int        @id @default(autoincrement())
+  format_rozgrywek String     @db.VarChar(50)
+  mapa             String     @db.VarChar(100)
+  liczba_druzyn    Int
+  turnieje         Turnieje[]
+}
+
+model Turnieje {
+  id_turnieju      Int           @id @default(autoincrement())
+  id_organizatora  Int
+  id_ustawien      Int
+  nazwa_turnieju   String        @db.VarChar(100)
+  status_turnieju  String        @db.VarChar(30)
+  data_rozpoczecia DateTime
+  data_konca       DateTime?
+  organizator      Uzytkownicy   @relation(fields: [id_organizatora], references: [id_uzytkownika], map: "fk_turnieje_organizator")
+  ustawienia       Ustawienia    @relation(fields: [id_ustawien], references: [id_ustawien], map: "fk_turnieje_ustawienia")
+  rejestracje      Rejestracje[]
+  mecze            Mecze[]
+  nagrody          Nagrody[]
+}
+
+model Rejestracje {
+  id_turnieju        Int
+  id_druzyny         Int
+  data_rejestracji   DateTime @default(now())
+  status_rejestracji String   @db.VarChar(30)
+  turniej            Turnieje @relation(fields: [id_turnieju], references: [id_turnieju], map: "fk_rejestracje_turniej")
+  druzyna            Druzyny  @relation(fields: [id_druzyny], references: [id_druzyny], map: "fk_rejestracje_druzyna")
+
+  @@id([id_turnieju, id_druzyny])
+}
+
+model Mecze {
+  id_meczu         Int                @id @default(autoincrement())
+  id_turnieju      Int
+  id_druzyny_1     Int
+  id_druzyny_2     Int
+  id_zwyciezcy     Int?
+  etap             String             @db.VarChar(50)
+  kod_gry          String?            @db.VarChar(100)
+  data_rozpoczecia DateTime
+  status_meczu     String             @db.VarChar(30)
+  turniej          Turnieje           @relation(fields: [id_turnieju], references: [id_turnieju], map: "fk_mecze_turniej")
+  druzyna_1        Druzyny            @relation("Druzyna1", fields: [id_druzyny_1], references: [id_druzyny], map: "fk_mecze_druzyna1")
+  druzyna_2        Druzyny            @relation("Druzyna2", fields: [id_druzyny_2], references: [id_druzyny], map: "fk_mecze_druzyna2")
+  zwyciezca        Druzyny?           @relation("ZwyciezcaMeczu", fields: [id_zwyciezcy], references: [id_druzyny], map: "fk_mecze_zwyciezca")
+  statystyki_meczu Statystyki_meczu[]
+}
+
+model Statystyki_meczu {
+  id_statystyk   Int         @id @default(autoincrement())
+  id_meczu       Int
+  id_uzytkownika Int
+  zabojstwa      Int         @default(0)
+  zgony          Int         @default(0)
+  asysty         Int         @default(0)
+  mecz           Mecze       @relation(fields: [id_meczu], references: [id_meczu], map: "fk_statystyki_mecz")
+  uzytkownik     Uzytkownicy @relation(fields: [id_uzytkownika], references: [id_uzytkownika], map: "fk_statystyki_uzytkownik")
+}
+
+model Nagrody {
+  id_nagrody          Int      @id @default(autoincrement())
+  id_turnieju         Int
+  id_wygranej_druzyny Int?
+  pozycja             Int
+  nazwa               String   @db.VarChar(150)
+  turniej             Turnieje @relation(fields: [id_turnieju], references: [id_turnieju], map: "fk_nagrody_turniej")
+  wygrana_druzyna     Druzyny? @relation(fields: [id_wygranej_druzyny], references: [id_druzyny], map: "fk_nagrody_druzyna")
+}
