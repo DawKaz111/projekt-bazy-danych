@@ -235,6 +235,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const zaakceptowaneZgloszenia = await prisma.rejestracje.findMany({
+      where: {
+        id_turnieju: idTurnieju,
+        id_druzyny: { in: [idDruzyny1, idDruzyny2] },
+        status_rejestracji: { in: ["Zaakceptowana", "Zatwierdzona"] },
+      },
+      select: { id_druzyny: true },
+    });
+
+    const zaakceptowaneIds = new Set(
+      zaakceptowaneZgloszenia.map((r) => r.id_druzyny)
+    );
+
+    if (!zaakceptowaneIds.has(idDruzyny1) || !zaakceptowaneIds.has(idDruzyny2)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Obie drużyny muszą mieć zaakceptowane zgłoszenie do tego turnieju przed utworzeniem meczu",
+        },
+        { status: 400 }
+      );
+    }
+
     // 6. Zapis meczu do tabeli Mecze
     const nowyMecz = await prisma.mecze.create({
       data: {

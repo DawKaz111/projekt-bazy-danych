@@ -47,15 +47,8 @@ export async function GET(_req: NextRequest, context: RouteContext) {
       );
     }
 
-    // Pobranie rejestracji oraz meczów danego turnieju
-    const [rejestracje, meczeTurnieju] = await Promise.all([
-      prisma.rejestracje.findMany({
-        where: { id_turnieju: idTurnieju },
-        select: {
-          id_druzyny: true,
-          status_rejestracji: true,
-        },
-      }),
+    // Pobieramy wyłącznie mecze oraz zaakceptowane rejestracje z TEGO konkretnego turnieju
+    const [meczeTurnieju, zaakceptowaneRejestracje] = await Promise.all([
       prisma.mecze.findMany({
         where: { id_turnieju: idTurnieju },
         select: {
@@ -65,24 +58,27 @@ export async function GET(_req: NextRequest, context: RouteContext) {
           status_meczu: true,
         },
       }),
+      prisma.rejestracje.findMany({
+        where: {
+          id_turnieju: idTurnieju,
+          status_rejestracji: { in: ["Zaakceptowana", "Zatwierdzona"] },
+        },
+        select: {
+          id_druzyny: true,
+        },
+      }),
     ]);
 
-    // Zebranie wszystkich uczestniczących drużyn (zatwierdzonych w Rejestracje lub występujących w Mecze)
+    // Zbieramy drużyny biorące udział w meczach tego turnieju (oraz ewentualne zaakceptowane zgłoszenia)
     const idDruzynSet = new Set<number>();
-
-    const zaakceptowane = rejestracje.filter((r) =>
-      ["Zaakceptowana", "Zatwierdzona"].includes(r.status_rejestracji)
-    );
-    const zrodloRejestracji =
-      zaakceptowane.length > 0 ? zaakceptowane : rejestracje;
-
-    for (const reg of zrodloRejestracji) {
-      idDruzynSet.add(reg.id_druzyny);
-    }
 
     for (const mecz of meczeTurnieju) {
       idDruzynSet.add(mecz.id_druzyny_1);
       idDruzynSet.add(mecz.id_druzyny_2);
+    }
+
+    for (const reg of zaakceptowaneRejestracje) {
+      idDruzynSet.add(reg.id_druzyny);
     }
 
     if (idDruzynSet.size === 0) {
@@ -101,7 +97,6 @@ export async function GET(_req: NextRequest, context: RouteContext) {
       },
     });
 
-    // Inicjalizacja statystyk dla każdej drużyny
     const statystyki = new Map<number, WierszTabeli>();
     for (const d of druzyny) {
       statystyki.set(d.id_druzyny, {
@@ -115,7 +110,7 @@ export async function GET(_req: NextRequest, context: RouteContext) {
       });
     }
 
-    // Zliczanie punktów z zakończonych meczów (3 pkt za wygraną, 0 pkt za przegraną)
+    // Zliczamy punkty wyłącznie z zakończonych meczów należących do wybranego id_turnieju
     for (const mecz of meczeTurnieju) {
       const czyZakonczony =
         mecz.status_meczu === "Zakonczony" || mecz.id_zwyciezcy !== null;
@@ -147,7 +142,6 @@ export async function GET(_req: NextRequest, context: RouteContext) {
       }
     }
 
-    // Sortowanie: punkty DESC -> wygrane DESC -> rozegrane ASC -> nazwa ASC
     const posortowanaTabela = Array.from(statystyki.values())
       .sort((a, b) => {
         if (b.punkty !== a.punkty) return b.punkty - a.punkty;

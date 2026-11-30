@@ -12,8 +12,50 @@ type CreateDruzynaBody = {
 };
 
 // GET /api/druzyny — lista wszystkich drużyn
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url);
+    const idTurniejuParam = searchParams.get("id_turnieju");
+
+    if (idTurniejuParam) {
+      const idTurnieju = Number(idTurniejuParam);
+      if (!Number.isInteger(idTurnieju) || idTurnieju <= 0) {
+        return NextResponse.json(
+          { ok: false, error: "Nieprawidłowe id_turnieju" },
+          { status: 400 }
+        );
+      }
+
+      const zaakceptowane = await prisma.rejestracje.findMany({
+        where: {
+          id_turnieju: idTurnieju,
+          status_rejestracji: { in: ["Zaakceptowana", "Zatwierdzona"] },
+        },
+        select: { id_druzyny: true },
+      });
+
+      const idDruzyn = zaakceptowane.map((r) => r.id_druzyny);
+      if (idDruzyn.length === 0) {
+        return NextResponse.json({ ok: true, druzyny: [] }, { status: 200 });
+      }
+
+      const druzynyWTurnieju = await prisma.druzyny.findMany({
+        where: { id_druzyny: { in: idDruzyn } },
+        orderBy: { nazwa_druzyny: "asc" },
+        select: {
+          id_druzyny: true,
+          nazwa_druzyny: true,
+          tag_druzyny: true,
+          logo_url: true,
+        },
+      });
+
+      return NextResponse.json(
+        { ok: true, druzyny: druzynyWTurnieju },
+        { status: 200 }
+      );
+    }
+
     const druzyny = await prisma.druzyny.findMany({
       orderBy: { nazwa_druzyny: "asc" },
       select: {

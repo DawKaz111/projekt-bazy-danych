@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { useAuth } from '@/context/AuthContext';
 
 interface DruzynaDane {
   id_druzyny: number;
@@ -73,6 +74,8 @@ export default function ProfilDruzyny() {
 
   const [ladowanie, setLadowanie] = useState(true);
   const [blad, setBlad] = useState<string | null>(null);
+
+  const { user } = useAuth();
 
   useEffect(() => {
     if (!idDruzyny) return;
@@ -172,6 +175,14 @@ export default function ProfilDruzyny() {
               </div>
             </div>
           </div>
+          {user?.nazwa_roli === 'Trener' && user.id_druzyny === druzyna.id_druzyny && (
+            <Link
+              href={`/druzyny/${druzyna.id_druzyny}/edytuj`}
+              className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-xs font-semibold text-white transition self-start sm:self-center shrink-0"
+            >
+              Edytuj drużynę i skład
+            </Link>
+          )}
         </div>
 
         {/* Kafelki podsumowujące Winrate % oraz K/D/A zespołu */}

@@ -3,14 +3,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
 
 interface TurniejOpcja {
   id_turnieju: number;
   nazwa_turnieju: string;
   status_turnieju: string;
   data_rozpoczecia: string;
-  data_konca: string;
+  data_konca: string | null;
 }
 
 interface DruzynaOpcja {
@@ -23,54 +23,89 @@ export default function NowyMecz() {
   const { user } = useAuth();
 
   const [turnieje, setTurnieje] = useState<TurniejOpcja[]>([]);
-  const [druzyny, setDruzyny] = useState<DruzynaOpcja[]>([]);
-  const [ladowanieDanych, setLadowanieDanych] = useState(true);
+  const [wybranyTurniejId, setWybranyTurniejId] = useState<string>('');
 
-  // Pola formularza (zgodne z tabelą Mecze w ERD)
-  const [idTurnieju, setIdTurnieju] = useState<string>('');
+  const [zaakceptowaneDruzyny, setZaakceptowaneDruzyny] = useState<DruzynaOpcja[]>([]);
+  const [ladowanieDruzyn, setLadowanieDruzyn] = useState(false);
+
   const [idDruzyny1, setIdDruzyny1] = useState<string>('');
   const [idDruzyny2, setIdDruzyny2] = useState<string>('');
   const [etap, setEtap] = useState('Faza grupowa');
-  const [dataRozpoczecia, setDataRozpoczecia] = useState('');
   const [kodGry, setKodGry] = useState('');
+  const [dataRozpoczecia, setDataRozpoczecia] = useState('');
 
   const [blad, setBlad] = useState<string | null>(null);
   const [wysylanie, setWysylanie] = useState(false);
-  const [utworzoneIdMeczu, setUtworzoneIdMeczu] = useState<number | null>(null);
+  const [utworzonyMeczId, setUtworzonyMeczId] = useState<number | null>(null);
 
+  // 1. Pobranie aktywnych/planowanych turniejów zalogowanego Organizatora
   useEffect(() => {
     if (user?.nazwa_roli !== 'Organizator') return;
 
-    const pobierzDane = async () => {
-      setLadowanieDanych(true);
+    const pobierzTurnieje = async () => {
       try {
-        const [resTurnieje, resDruzyny] = await Promise.all([
-          fetch(`/api/turnieje?id_organizatora=${user.id_uzytkownika}`),
-          fetch('/api/druzyny'),
-        ]);
+        const res = await fetch(
+          `/api/turnieje?id_organizatora=${user.id_uzytkownika}`
+        );
+        const data = await res.json();
 
-        const dataTurnieje = await resTurnieje.json();
-        const dataDruzyny = await resDruzyny.json();
-
-        if (dataTurnieje.ok) {
-          setTurnieje(dataTurnieje.turnieje);
-          if (dataTurnieje.turnieje.length > 0) {
-            setIdTurnieju(String(dataTurnieje.turnieje[0].id_turnieju));
+        if (data.ok && Array.isArray(data.turnieje)) {
+          const otwarte = (data.turnieje as TurniejOpcja[]).filter(
+            (t) => t.status_turnieju !== 'Zakonczony'
+          );
+          setTurnieje(otwarte);
+          if (otwarte.length > 0) {
+            setWybranyTurniejId(String(otwarte[0].id_turnieju));
           }
         }
-
-        if (dataDruzyny.ok) {
-          setDruzyny(dataDruzyny.druzyny);
-        }
       } catch {
-        setBlad('Nie udało się pobrać listy turniejów lub drużyn z bazy.');
-      } finally {
-        setLadowanieDanych(false);
+        setBlad('Nie udało się pobrać listy Twoich turniejów.');
       }
     };
 
-    pobierzDane();
+    pobierzTurnieje();
   }, [user]);
+
+  // 2. Pobranie wyłącznie zaakceptowanych drużyn po zmianie wybranego turnieju
+  useEffect(() => {
+    if (!wybranyTurniejId) {
+      setZaakceptowaneDruzyny([]);
+      setIdDruzyny1('');
+      setIdDruzyny2('');
+      return;
+    }
+
+    const pobierzZaakceptowaneDruzyny = async () => {
+      setLadowanieDruzyn(true);
+      setBlad(null);
+      try {
+        const res = await fetch(
+          `/api/druzyny?id_turnieju=${wybranyTurniejId}`
+        );
+        const data = await res.json();
+
+        if (data.ok && Array.isArray(data.druzyny)) {
+          setZaakceptowaneDruzyny(data.druzyny);
+          setIdDruzyny1(
+            data.druzyny[0] ? String(data.druzyny[0].id_druzyny) : ''
+          );
+          setIdDruzyny2(
+            data.druzyny[1] ? String(data.druzyny[1].id_druzyny) : ''
+          );
+        } else {
+          setZaakceptowaneDruzyny([]);
+          setIdDruzyny1('');
+          setIdDruzyny2('');
+        }
+      } catch {
+        setBlad('Błąd podczas pobierania drużyn przypisanych do turnieju.');
+      } finally {
+        setLadowanieDruzyn(false);
+      }
+    };
+
+    pobierzZaakceptowaneDruzyny();
+  }, [wybranyTurniejId]);
 
   if (user?.nazwa_roli !== 'Organizator') {
     return (
@@ -90,42 +125,32 @@ export default function NowyMecz() {
     );
   }
 
-  // Wybrany turniej i wyliczenie dozwolonego zakresu dat (min / max dla datetime-local)
-  const wybranyTurniej = turnieje.find((t) => String(t.id_turnieju) === idTurnieju);
-  const minData = wybranyTurniej
-    ? `${wybranyTurniej.data_rozpoczecia.slice(0, 10)}T00:00`
-    : undefined;
-  const maxData = wybranyTurniej
-    ? `${wybranyTurniej.data_konca.slice(0, 10)}T23:59`
-    : undefined;
+  const zmienDruzyne1 = (noweId: string) => {
+    setIdDruzyny1(noweId);
+    if (noweId === idDruzyny2) {
+      const innaDruzyna = zaakceptowaneDruzyny.find(
+        (d) => String(d.id_druzyny) !== noweId
+      );
+      setIdDruzyny2(innaDruzyna ? String(innaDruzyna.id_druzyny) : '');
+    }
+  };
 
-  const generujKodLobby = () => {
-    const losowyNumer = Math.floor(1000 + Math.random() * 9000);
-    setKodGry(`LOBBY-${losowyNumer}`);
+  const zmienDruzyne2 = (noweId: string) => {
+    setIdDruzyny2(noweId);
+    if (noweId === idDruzyny1) {
+      const innaDruzyna = zaakceptowaneDruzyny.find(
+        (d) => String(d.id_druzyny) !== noweId
+      );
+      setIdDruzyny1(innaDruzyna ? String(innaDruzyna.id_druzyny) : '');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBlad(null);
 
-    if (!wybranyTurniej) {
-      setBlad('Wybierz swój turniej z listy.');
-      return;
-    }
-
     if (idDruzyny1 === idDruzyny2) {
-      setBlad('Wybierz dwie różne drużyny.');
-      return;
-    }
-
-    const startTurnieju = new Date(`${wybranyTurniej.data_rozpoczecia.slice(0, 10)}T00:00:00`);
-    const koniecTurnieju = new Date(`${wybranyTurniej.data_konca.slice(0, 10)}T23:59:59`);
-    const wybranyTermin = new Date(dataRozpoczecia);
-
-    if (wybranyTermin < startTurnieju || wybranyTermin > koniecTurnieju) {
-      setBlad(
-        `Termin meczu musi mieścić się w trakcie trwania wybranego turnieju (${wybranyTurniej.data_rozpoczecia.slice(0, 10)} – ${wybranyTurniej.data_konca.slice(0, 10)}).`
-      );
+      setBlad('Drużyna 1 i Drużyna 2 muszą być dwoma różnymi zespołami.');
       return;
     }
 
@@ -136,23 +161,23 @@ export default function NowyMecz() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id_organizatora: user.id_uzytkownika,
-          id_turnieju: Number(idTurnieju),
+          id_turnieju: Number(wybranyTurniejId),
           id_druzyny_1: Number(idDruzyny1),
           id_druzyny_2: Number(idDruzyny2),
           etap,
-          kod_gry: kodGry,
-          data_rozpoczecia: dataRozpoczecia,
+          kod_gry: kodGry.trim() || null,
+          data_rozpoczecia: new Date(dataRozpoczecia).toISOString(),
         }),
       });
 
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
-        setBlad(data.error || 'Nie udało się utworzyć meczu.');
+        setBlad(data.error || 'Nie udało się zaplanować meczu.');
         return;
       }
 
-      setUtworzoneIdMeczu(data.mecz.id_meczu);
+      setUtworzonyMeczId(data.mecz.id_meczu);
     } catch {
       setBlad('Brak połączenia z serwerem backendu.');
     } finally {
@@ -160,12 +185,17 @@ export default function NowyMecz() {
     }
   };
 
+  const zaMaloDruzyn = !ladowanieDruzyn && zaakceptowaneDruzyny.length < 2;
+
   return (
     <main className="max-w-2xl mx-auto p-6">
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-        <h1 className="text-2xl font-bold text-blue-400 mb-1">Utwórz nowy mecz</h1>
+        <h1 className="text-2xl font-bold text-blue-400 mb-1">
+          Zaplanuj nowy mecz
+        </h1>
         <p className="text-xs text-slate-400 mb-6">
-          Organizator: <strong className="text-white">{user.nick}</strong> (ID: #{user.id_uzytkownika})
+          Organizator: <strong className="text-white">{user.nick}</strong> •
+          Wybór wyłącznie spośród zaakceptowanych uczestników turnieju
         </p>
 
         {blad && (
@@ -174,148 +204,136 @@ export default function NowyMecz() {
           </div>
         )}
 
-        {ladowanieDanych ? (
-          <div className="py-8 text-center text-sm text-slate-400">
-            Ładowanie Twoich turniejów i listy drużyn z bazy...
-          </div>
-        ) : turnieje.length === 0 ? (
-          <div className="bg-slate-950 border border-slate-800 rounded-lg p-6 text-center space-y-3">
-            <p className="text-sm text-slate-300">
-              Nie utworzyłeś jeszcze żadnego turnieju, do którego można przypisać mecz.
-            </p>
-            <Link
-              href="/turnieje/nowy"
-              className="inline-block bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded text-sm font-medium transition"
-            >
-              + Utwórz najpierw turniej
-            </Link>
-          </div>
-        ) : utworzoneIdMeczu !== null ? (
+        {utworzonyMeczId !== null ? (
           <div className="bg-emerald-950/50 border border-emerald-700/50 rounded-lg p-6 text-center space-y-4">
             <h2 className="text-lg font-bold text-emerald-400">
-              Mecz został dodany do harmonogramu! (ID: #{utworzoneIdMeczu})
+              Mecz #{utworzonyMeczId} został zaplanowany!
             </h2>
-            <p className="text-sm text-slate-300">
-              Turniej: <strong>{wybranyTurniej?.nazwa_turnieju}</strong> • Etap:{' '}
-              <strong>{etap}</strong>
-            </p>
             <div className="flex justify-center gap-3 pt-2">
+              <Link
+                href={`/mecze/${utworzonyMeczId}`}
+                className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded text-sm font-medium transition"
+              >
+                Przejdź do karty meczu
+              </Link>
               <button
                 type="button"
                 onClick={() => {
-                  setUtworzoneIdMeczu(null);
-                  setDataRozpoczecia('');
+                  setUtworzonyMeczId(null);
                   setKodGry('');
                 }}
                 className="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded text-sm transition"
               >
-                Dodaj kolejny mecz
+                Zaplanuj kolejny mecz
               </button>
-              <Link
-                href="/"
-                className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded text-sm font-medium transition"
-              >
-                Wróć na stronę główną
-              </Link>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Wybór turnieju (tylko stworzone przez zalogowanego organizatora) */}
+            {/* Wybór turnieju */}
             <div>
               <label className="block text-xs text-slate-400 mb-1">
-                Turniej (wyłącznie Twoje turnieje)
+                Turniej (tylko Twoje aktywne/planowane rozgrywki)
               </label>
               <select
                 required
-                value={idTurnieju}
-                onChange={(e) => {
-                  setIdTurnieju(e.target.value);
-                  setDataRozpoczecia(''); // Resetuj datę po zmianie turnieju
-                }}
+                value={wybranyTurniejId}
+                onChange={(e) => setWybranyTurniejId(e.target.value)}
+                disabled={turnieje.length === 0}
                 className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
               >
-                {turnieje.map((t) => (
-                  <option key={t.id_turnieju} value={t.id_turnieju}>
-                    {t.nazwa_turnieju} ({t.data_rozpoczecia.slice(0, 10)} –{' '}
-                    {t.data_konca.slice(0, 10)})
-                  </option>
-                ))}
+                {turnieje.length === 0 ? (
+                  <option value="">Brak dostępnych turniejów</option>
+                ) : (
+                  turnieje.map((t) => (
+                    <option key={t.id_turnieju} value={t.id_turnieju}>
+                      {t.nazwa_turnieju} ({t.status_turnieju})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
-            {/* Wybór dwóch istniejących drużyn */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Komunikat, gdy zaakceptowano mniej niż 2 drużyny */}
+            {wybranyTurniejId && zaMaloDruzyn && (
+              <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs space-y-2">
+                <p>
+                  W wybranym turnieju zaakceptowano dotychczas{' '}
+                  <strong>{zaakceptowaneDruzyny.length}</strong>{' '}
+                  {zaakceptowaneDruzyny.length === 1 ? 'drużynę' : 'drużyn'}. Do
+                  utworzenia meczu potrzebne są minimum <strong>2</strong>{' '}
+                  zaakceptowane zespoły.
+                </p>
+                <Link
+                  href="/rejestracje"
+                  className="inline-block font-semibold underline hover:text-amber-200"
+                >
+                  Przejdź do panelu Zgłoszenia, aby zaakceptować drużyny →
+                </Link>
+              </div>
+            )}
+
+            {/* Wybór drużyn */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Drużyna 1 (Gospodarz)</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Drużyna 1 (zaakceptowana)
+                </label>
                 <select
                   required
                   value={idDruzyny1}
-                  onChange={(e) => setIdDruzyny1(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
+                  onChange={(e) => zmienDruzyne1(e.target.value)}
+                  disabled={ladowanieDruzyn || zaMaloDruzyn}
+                  className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm disabled:opacity-50"
                 >
-                  <option value="">-- Wybierz drużynę --</option>
-                  {druzyny.map((d) => (
+                  {zaakceptowaneDruzyny.map((d) => (
                     <option
                       key={d.id_druzyny}
                       value={d.id_druzyny}
                       disabled={String(d.id_druzyny) === idDruzyny2}
                     >
                       [{d.tag_druzyny}] {d.nazwa_druzyny}
+                      {String(d.id_druzyny) === idDruzyny2
+                        ? ' (wybrana jako Drużyna 2)'
+                        : ''}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Drużyna 2 (Gość)</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Drużyna 2 (zaakceptowana)
+                </label>
                 <select
                   required
                   value={idDruzyny2}
-                  onChange={(e) => setIdDruzyny2(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
+                  onChange={(e) => zmienDruzyne2(e.target.value)}
+                  disabled={ladowanieDruzyn || zaMaloDruzyn}
+                  className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm disabled:opacity-50"
                 >
-                  <option value="">-- Wybierz drużynę --</option>
-                  {druzyny.map((d) => (
+                  {zaakceptowaneDruzyny.map((d) => (
                     <option
                       key={d.id_druzyny}
                       value={d.id_druzyny}
                       disabled={String(d.id_druzyny) === idDruzyny1}
                     >
                       [{d.tag_druzyny}] {d.nazwa_druzyny}
+                      {String(d.id_druzyny) === idDruzyny1
+                        ? ' (wybrana jako Drużyna 1)'
+                        : ''}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
-            {/* Termin meczu ograniczony ramami czasowymi wybranego turnieju */}
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Data i godzina rozpoczęcia meczu
-              </label>
-              <input
-                type="datetime-local"
-                required
-                min={minData}
-                max={maxData}
-                value={dataRozpoczecia}
-                onChange={(e) => setDataRozpoczecia(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
-              />
-              {wybranyTurniej && (
-                <p className="text-xs text-blue-400 mt-1">
-                  Dozwolony zakres dla tego turnieju:{' '}
-                  <strong>{wybranyTurniej.data_rozpoczecia.slice(0, 10)}</strong> —{' '}
-                  <strong>{wybranyTurniej.data_konca.slice(0, 10)}</strong>
-                </p>
-              )}
-            </div>
-
-            {/* Etap i opcjonalny kod lobby */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Etap i data rozpoczęcia */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Etap rozgrywek</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Etap rozgrywek
+                </label>
                 <select
                   value={etap}
                   onChange={(e) => setEtap(e.target.value)}
@@ -324,35 +342,41 @@ export default function NowyMecz() {
                   <option value="Faza grupowa">Faza grupowa</option>
                   <option value="Ćwierćfinał">Ćwierćfinał</option>
                   <option value="Półfinał">Półfinał</option>
-                  <option value="Mecz o 3. miejsce">Mecz o 3. miejsce</option>
                   <option value="Wielki Finał">Wielki Finał</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Kod do lobby gry</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={kodGry}
-                    onChange={(e) => setKodGry(e.target.value)}
-                    placeholder="np. LOBBY-4821"
-                    className="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={generujKodLobby}
-                    className="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded text-xs font-medium transition"
-                  >
-                    Generuj
-                  </button>
-                </div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Data i godzina rozpoczęcia
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={dataRozpoczecia}
+                  onChange={(e) => setDataRozpoczecia(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
+                />
               </div>
+            </div>
+
+            {/* Kod lobby */}
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">
+                Kod do lobby gry (widoczny na 15 min przed meczem)
+              </label>
+              <input
+                type="text"
+                value={kodGry}
+                onChange={(e) => setKodGry(e.target.value)}
+                placeholder="np. LOBBY-9421"
+                className="w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
+              />
             </div>
 
             <button
               type="submit"
-              disabled={wysylanie || druzyny.length < 2}
+              disabled={wysylanie || zaMaloDruzyn || turnieje.length === 0}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 py-3 rounded font-semibold text-sm transition"
             >
               {wysylanie ? 'Zapisywanie meczu...' : 'Utwórz mecz'}

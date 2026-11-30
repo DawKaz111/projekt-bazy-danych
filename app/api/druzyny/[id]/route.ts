@@ -1,6 +1,7 @@
 // app/api/druzyny/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -276,6 +277,237 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     console.error("GET /api/druzyny/[id] error:", error);
     return NextResponse.json(
       { ok: false, error: "Błąd serwera podczas pobierania profilu drużyny" },
+      { status: 500 }
+    );
+  }
+}
+
+type UpdateDruzynaBody = {
+  id_trenera?: number;
+  nazwa_druzyny?: string;
+  tag_druzyny?: string;
+  logo_url?: string | null;
+  gracze_ids?: number[];
+};
+
+// edycja drużyny i składu przez przypisanego Trenera
+export async function PATCH(req: NextRequest, context: RouteContext) {
+  try {
+    const { id } = await context.params;
+    const idDruzyny = Number(id);
+
+    if (!Number.isInteger(idDruzyny) || idDruzyny <= 0) {
+      return NextResponse.json(
+        { ok: false, error: "Nieprawidłowe ID drużyny" },
+        { status: 400 }
+      );
+    }
+
+    const body = (await req.json()) as UpdateDruzynaBody;
+    const idTrenera = Number(body.id_trenera);
+    const nazwaDruzyny = body.nazwa_druzyny?.trim();
+    const tagDruzyny = body.tag_druzyny?.trim().toUpperCase();
+    const logoUrl = body.logo_url?.trim() || null;
+    const docelowiGraczeIds = Array.isArray(body.gracze_ids)
+      ? Array.from(
+          new Set(
+            body.gracze_ids
+              .map((gId) => Number(gId))
+              .filter((gId) => Number.isInteger(gId) && gId > 0)
+          )
+        )
+      : [];
+
+    // 1. Walidacja pól podstawowych
+    if (!Number.isInteger(idTrenera) || idTrenera <= 0 || !nazwaDruzyny || !tagDruzyny) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Wymagane pola to: id_trenera, nazwa_druzyny oraz tag_druzyny",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (tagDruzyny.length < 2 || tagDruzyny.length > 6) {
+      return NextResponse.json(
+        { ok: false, error: "Tag drużyny musi mieć od 2 do 6 znaków" },
+        { status: 400 }
+      );
+    }
+
+    // 2. Weryfikacja konta, roli Trenera oraz własności tej konkretnej drużyny
+    const trener = await prisma.uzytkownicy.findUnique({
+      where: { id_uzytkownika: idTrenera },
+      select: {
+        id_uzytkownika: true,
+        id_druzyny: true,
+        rola: { select: { nazwa_roli: true } },
+      },
+    });
+
+    if (!trener) {
+      return NextResponse.json(
+        { ok: false, error: `Użytkownik o ID ${idTrenera} nie istnieje` },
+        { status: 404 }
+      );
+    }
+
+    if (trener.rola.nazwa_roli !== "Trener") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Brak uprawnień. Tylko Trener może edytować profil drużyny",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (trener.id_druzyny !== idDruzyny) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Możesz edytować wyłącznie własną drużynę",
+        },
+        { status: 403 }
+      );
+    }
+
+    // 3. Sprawdzenie czy drużyna istnieje i czy nowa nazwa nie powtarza się u innych
+    const [istniejacaDruzyna, inneDruzyny] = await Promise.all([
+      prisma.druzyny.findUnique({
+        where: { id_druzyny: idDruzyny },
+        select: { id_druzyny: true },
+      }),
+      prisma.druzyny.findMany({
+        where: { id_druzyny: { not: idDruzyny } },
+        select: { nazwa_druzyny: true },
+      }),
+    ]);
+
+    if (!istniejacaDruzyna) {
+      return NextResponse.json(
+        { ok: false, error: `Drużyna o ID ${idDruzyny} nie istnieje` },
+        { status: 404 }
+      );
+    }
+
+    const zajetaNazwa = inneDruzyny.some(
+      (d) => d.nazwa_druzyny.toLowerCase() === nazwaDruzyny.toLowerCase()
+    );
+
+    if (zajetaNazwa) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Drużyna o nazwie „${nazwaDruzyny}” już istnieje. Wybierz inną nazwę`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // 4. Ustalenie różnic w składzie zawodników
+    const obecniGracze = await prisma.uzytkownicy.findMany({
+      where: {
+        id_druzyny: idDruzyny,
+        rola: { nazwa_roli: "Gracz" },
+      },
+      select: { id_uzytkownika: true },
+    });
+
+    const obecniGraczeIds = obecniGracze.map((g) => g.id_uzytkownika);
+    const doUsunieciaIds = obecniGraczeIds.filter(
+      (gId) => !docelowiGraczeIds.includes(gId)
+    );
+    const doDodaniaIds = docelowiGraczeIds.filter(
+      (gId) => !obecniGraczeIds.includes(gId)
+    );
+
+    // 5. Walidacja nowo dodawanych zawodników (muszą istnieć, mieć rolę Gracz i brak drużyny)
+    if (doDodaniaIds.length > 0) {
+      const kandydaci = await prisma.uzytkownicy.findMany({
+        where: { id_uzytkownika: { in: doDodaniaIds } },
+        select: {
+          id_uzytkownika: true,
+          nick: true,
+          id_druzyny: true,
+          rola: { select: { nazwa_roli: true } },
+        },
+      });
+
+      if (kandydaci.length !== doDodaniaIds.length) {
+        return NextResponse.json(
+          { ok: false, error: "Jeden lub więcej dodawanych graczy nie istnieje w bazie" },
+          { status: 404 }
+        );
+      }
+
+      for (const k of kandydaci) {
+        if (k.rola.nazwa_roli !== "Gracz") {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Użytkownik „${k.nick}” nie posiada roli Gracz`,
+            },
+            { status: 400 }
+          );
+        }
+        if (k.id_druzyny !== null) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Gracz „${k.nick}” należy już do innej drużyny`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
+    // 6. aktualizacja Druzyny + odpięcie i dopięcie graczy
+    const zaktualizowanaDruzyna = await prisma.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const druzyna = await tx.druzyny.update({
+          where: { id_druzyny: idDruzyny },
+          data: {
+            nazwa_druzyny: nazwaDruzyny,
+            tag_druzyny: tagDruzyny,
+            logo_url: logoUrl,
+          },
+        });
+
+        if (doUsunieciaIds.length > 0) {
+          await tx.uzytkownicy.updateMany({
+            where: {
+              id_uzytkownika: { in: doUsunieciaIds },
+              id_druzyny: idDruzyny,
+            },
+            data: { id_druzyny: null },
+          });
+        }
+
+        if (doDodaniaIds.length > 0) {
+          await tx.uzytkownicy.updateMany({
+            where: {
+              id_uzytkownika: { in: doDodaniaIds },
+              id_druzyny: null,
+            },
+            data: { id_druzyny: idDruzyny },
+          });
+        }
+
+        return druzyna;
+      }
+    );
+
+    return NextResponse.json(
+      { ok: true, druzyna: zaktualizowanaDruzyna },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error("PATCH /api/druzyny/[id] error:", error);
+    return NextResponse.json(
+      { ok: false, error: "Błąd transakcji podczas edycji drużyny" },
       { status: 500 }
     );
   }
