@@ -29,7 +29,7 @@ Aplikacja webowa do organizacji i obsługi turniejów e-sportowych z relacyjną 
 - Rejestracja/logowanie (`/logowanie`) oraz tworzenie drużyny z opcjonalnym logo z URL i weryfikacją graczy po nicku (`/druzyny/nowy`).
 - Edycja danych i składu drużyny (`/druzyny/[id]/edytuj`).
 - Zgłaszanie drużyny do planowanych turniejów i podgląd historii zgłoszeń (`/rejestracje`).
-- Powiadomienia o akceptacji lub odrzuceniu zgłoszenia (wraz z powodem odrzucenia).
+- Powiadomienia o akceptacji lub odrzuceniu zgłoszenia wraz z powodem odrzucenia.
 - Podgląd kodu do lobby meczowego dla meczów swojej drużyny (`/mecze/[id]`).
 
 ### Organizator
@@ -44,8 +44,7 @@ Aplikacja webowa do organizacji i obsługi turniejów e-sportowych z relacyjną 
 
 Schemat Prisma obejmuje 9 modeli:
 - `Role`, `Uzytkownicy`
-- `Druzyny`, `Ustawienia`, `Turnieje`
-- `Rejestracje` (w tym `status_rejestracji` oraz `powod_odrzucenia`)
+- `Druzyny`, `Ustawienia`, `Turnieje`, `Rejestracje`
 - `Mecze`, `Statystyki_meczu`, `Nagrody`
 
 ---
