@@ -74,6 +74,7 @@ export default function ProfilDruzyny() {
 
   const [ladowanie, setLadowanie] = useState(true);
   const [blad, setBlad] = useState<string | null>(null);
+  const [bladLogo, setBladLogo] = useState(false);
 
   const { user } = useAuth();
 
@@ -83,6 +84,7 @@ export default function ProfilDruzyny() {
     const pobierzProfilDruzyny = async () => {
       setLadowanie(true);
       setBlad(null);
+      setBladLogo(false);
 
       try {
         const res = await fetch(`/api/druzyny/${idDruzyny}`);
@@ -146,8 +148,17 @@ export default function ProfilDruzyny() {
       <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-xl font-black text-blue-400 shrink-0">
-              {druzyna.tag_druzyny}
+            <div className="w-16 h-16 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-xl font-black text-blue-400 shrink-0 overflow-hidden">
+              {druzyna.logo_url && !bladLogo ? (
+                <img
+                  src={druzyna.logo_url}
+                  alt={`Logo drużyny ${druzyna.nazwa_druzyny}`}
+                  className="w-full h-full object-cover"
+                  onError={() => setBladLogo(true)}
+                />
+              ) : (
+                druzyna.tag_druzyny
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2">

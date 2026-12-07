@@ -73,6 +73,7 @@ export async function GET(req: NextRequest) {
         id_turnieju: true,
         id_druzyny: true,
         status_rejestracji: true,
+        powod_odrzucenia: true,
       },
     });
 
@@ -141,6 +142,7 @@ export async function GET(req: NextRequest) {
         trener_nick: trener?.nick ?? "Brak",
         liczba_graczy: liczbaGraczy,
         status_rejestracji: r.status_rejestracji,
+        powod_odrzucenia: r.powod_odrzucenia ?? null,
       };
     });
 

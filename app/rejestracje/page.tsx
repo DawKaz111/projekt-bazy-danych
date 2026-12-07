@@ -26,6 +26,7 @@ interface RejestracjaItem {
   trener_nick: string;
   liczba_graczy: number;
   status_rejestracji: string;
+  powod_odrzucenia: string | null;
 }
 
 export default function PanelZgloszen() {
@@ -37,20 +38,26 @@ export default function PanelZgloszen() {
 
   const [ladowanie, setLadowanie] = useState(true);
   const [przetwarzanieId, setPrzetwarzanieId] = useState<string | null>(null);
+  const [odrzucaneId, setOdrzucaneId] = useState<string | null>(null);
+  const [powodOdrzucenia, setPowodOdrzucenia] = useState('');
   const [blad, setBlad] = useState<string | null>(null);
   const [sukces, setSukces] = useState<string | null>(null);
 
-  const pobierzDane = useCallback(async () => {
+  const pobierzDane = useCallback(async (pokazLadowanie = true) => {
     if (!user) return;
-    setLadowanie(true);
-    setBlad(null);
+    if (pokazLadowanie) {
+      setLadowanie(true);
+      setBlad(null);
+    }
 
     try {
       if (user.nazwa_roli === 'Trener') {
         const [resTurnieje, resRej] = await Promise.all([
-          fetch('/api/turnieje'),
+          fetch('/api/turnieje', { cache: 'no-store' }),
           user.id_druzyny
-            ? fetch(`/api/rejestracje?id_druzyny=${user.id_druzyny}`)
+            ? fetch(`/api/rejestracje?id_druzyny=${user.id_druzyny}`, {
+                cache: 'no-store',
+              })
             : Promise.resolve(null),
         ]);
 
@@ -73,8 +80,12 @@ export default function PanelZgloszen() {
         }
       } else if (user.nazwa_roli === 'Organizator') {
         const [resTurnieje, resRej] = await Promise.all([
-          fetch(`/api/turnieje?id_organizatora=${user.id_uzytkownika}`),
-          fetch(`/api/rejestracje?id_organizatora=${user.id_uzytkownika}`),
+          fetch(`/api/turnieje?id_organizatora=${user.id_uzytkownika}`, {
+            cache: 'no-store',
+          }),
+          fetch(`/api/rejestracje?id_organizatora=${user.id_uzytkownika}`, {
+            cache: 'no-store',
+          }),
         ]);
 
         const dataTurnieje = await resTurnieje.json();
@@ -88,15 +99,24 @@ export default function PanelZgloszen() {
         }
       }
     } catch {
-      setBlad('Brak połączenia z serwerem backendu.');
+      if (pokazLadowanie) {
+        setBlad('Brak połączenia z serwerem backendu.');
+      }
     } finally {
-      setLadowanie(false);
+      if (pokazLadowanie) {
+        setLadowanie(false);
+      }
     }
   }, [user, wybranyTurniejId]);
 
   useEffect(() => {
-    pobierzDane();
-  }, [pobierzDane]);
+    pobierzDane(true);
+    if (!user) return;
+    const intervalId = setInterval(() => {
+      pobierzDane(false);
+    }, 3000);
+    return () => clearInterval(intervalId);
+  }, [pobierzDane, user]);
 
   // zgłoszenie drużyny do turnieju
   const wyslijZgloszenie = async (e: React.FormEvent) => {
@@ -138,7 +158,8 @@ export default function PanelZgloszen() {
   // akceptacja lub odrzucenie zgłoszenia
   const rozpatrzZgloszenie = async (
     idRejestracji: string,
-    decyzja: 'Zaakceptowana' | 'Odrzucona'
+    decyzja: 'Zaakceptowana' | 'Odrzucona',
+    powod?: string
   ) => {
     if (!user) return;
     setBlad(null);
@@ -152,6 +173,9 @@ export default function PanelZgloszen() {
         body: JSON.stringify({
           id_organizatora: user.id_uzytkownika,
           status_rejestracji: decyzja,
+          ...(decyzja === 'Odrzucona'
+            ? { powod_odrzucenia: powod?.trim() || null }
+            : {}),
         }),
       });
 
@@ -162,6 +186,8 @@ export default function PanelZgloszen() {
         return;
       }
 
+      setOdrzucaneId(null);
+      setPowodOdrzucenia('');
       setSukces(
         decyzja === 'Zaakceptowana'
           ? `Zgłoszenie #${idRejestracji} zostało zaakceptowane — drużyna dołączyła do tabeli turnieju.`
@@ -315,6 +341,11 @@ export default function PanelZgloszen() {
                           Zgłoszenie #{r.id_rejestracji} • Status turnieju:{' '}
                           {r.status_turnieju}
                         </div>
+                        {r.status_rejestracji === 'Odrzucona' && r.powod_odrzucenia && (
+                          <div className="text-xs text-rose-400 mt-1">
+                            Powód odrzucenia: {r.powod_odrzucenia}
+                          </div>
+                        )}
                       </div>
 
                       <span
@@ -389,32 +420,76 @@ export default function PanelZgloszen() {
                         Turniej: <strong className="text-slate-200">{r.nazwa_turnieju}</strong>{' '}
                         (Status: {r.status_turnieju}) • Zgłoszenie #{r.id_rejestracji}
                       </div>
+                      {r.status_rejestracji === 'Odrzucona' && r.powod_odrzucenia && (
+                        <div className="text-xs text-rose-400">
+                          Powód odrzucenia: {r.powod_odrzucenia}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col items-end gap-2">
                       {r.status_rejestracji === 'Oczekujaca' ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={przetwarzanieId === r.id_rejestracji}
-                            onClick={() =>
-                              rozpatrzZgloszenie(r.id_rejestracji, 'Zaakceptowana')
-                            }
-                            className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-700 px-3.5 py-1.5 rounded text-xs font-semibold transition"
-                          >
-                            Akceptuj
-                          </button>
-                          <button
-                            type="button"
-                            disabled={przetwarzanieId === r.id_rejestracji}
-                            onClick={() =>
-                              rozpatrzZgloszenie(r.id_rejestracji, 'Odrzucona')
-                            }
-                            className="bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 border border-rose-500/30 disabled:opacity-50 px-3.5 py-1.5 rounded text-xs font-semibold transition"
-                          >
-                            Odrzuć
-                          </button>
-                        </>
+                        odrzucaneId === r.id_rejestracji ? (
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                            <input
+                              type="text"
+                              value={powodOdrzucenia}
+                              onChange={(e) => setPowodOdrzucenia(e.target.value)}
+                              maxLength={255}
+                              placeholder="Powód odrzucenia (opcjonalnie)"
+                              className="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-xs text-white placeholder-slate-400 sm:w-56"
+                            />
+                            <button
+                              type="button"
+                              disabled={przetwarzanieId === r.id_rejestracji}
+                              onClick={() =>
+                                rozpatrzZgloszenie(
+                                  r.id_rejestracji,
+                                  'Odrzucona',
+                                  powodOdrzucenia
+                                )
+                              }
+                              className="bg-rose-600 hover:bg-rose-700 disabled:bg-slate-700 px-3 py-1.5 rounded text-xs font-semibold text-white transition"
+                            >
+                              Potwierdź
+                            </button>
+                            <button
+                              type="button"
+                              disabled={przetwarzanieId === r.id_rejestracji}
+                              onClick={() => {
+                                setOdrzucaneId(null);
+                                setPowodOdrzucenia('');
+                              }}
+                              className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded text-xs text-slate-300 transition"
+                            >
+                              Anuluj
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={przetwarzanieId === r.id_rejestracji}
+                              onClick={() =>
+                                rozpatrzZgloszenie(r.id_rejestracji, 'Zaakceptowana')
+                              }
+                              className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-700 px-3.5 py-1.5 rounded text-xs font-semibold transition"
+                            >
+                              Akceptuj
+                            </button>
+                            <button
+                              type="button"
+                              disabled={przetwarzanieId === r.id_rejestracji}
+                              onClick={() => {
+                                setOdrzucaneId(r.id_rejestracji);
+                                setPowodOdrzucenia('');
+                              }}
+                              className="bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 border border-rose-500/30 disabled:opacity-50 px-3.5 py-1.5 rounded text-xs font-semibold transition"
+                            >
+                              Odrzuć
+                            </button>
+                          </div>
+                        )
                       ) : (
                         <span
                           className={`px-3 py-1 rounded text-xs font-bold ${

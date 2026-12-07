@@ -98,26 +98,43 @@ export default function StronaGlowna() {
       return;
     }
 
-    const pobierzTabele = async () => {
-      setLadowanieTabeli(true);
+    let aktywny = true;
+
+    const pobierzTabele = async (pokazLadowanie = false) => {
+      if (pokazLadowanie) setLadowanieTabeli(true);
       try {
-        const res = await fetch(`/api/turnieje/${wybranyTurniejId}/tabela`);
+        const res = await fetch(`/api/turnieje/${wybranyTurniejId}/tabela`, {
+          cache: 'no-store',
+        });
         const data = await res.json();
 
+        if (!aktywny) return;
         if (data.ok) {
           setTabela(data.tabela);
         } else {
           setTabela([]);
         }
       } catch (error) {
+        if (!aktywny) return;
         console.error('Błąd pobierania tabeli punktowej:', error);
-        setTabela([]);
+        if (pokazLadowanie) setTabela([]);
       } finally {
-        setLadowanieTabeli(false);
+        if (aktywny && pokazLadowanie) {
+          setLadowanieTabeli(false);
+        }
       }
     };
 
-    pobierzTabele();
+    pobierzTabele(true);
+    // Odświeżanie tabeli co 2.5s (WNF.10: aktualizacja <= 3s na widoku Widza)
+    const intervalId = setInterval(() => {
+      pobierzTabele(false);
+    }, 2500);
+
+    return () => {
+      aktywny = false;
+      clearInterval(intervalId);
+    };
   }, [wybranyTurniejId]);
 
   const formatujDate = (isoDate: string) => {

@@ -71,6 +71,7 @@ model Rejestracje {
   id_druzyny         Int
   data_rejestracji   DateTime @default(now())
   status_rejestracji String   @db.VarChar(30)
+  powod_odrzucenia   String?  @db.VarChar(255)
   turniej            Turnieje @relation(fields: [id_turnieju], references: [id_turnieju], map: "fk_rejestracje_turniej")
   druzyna            Druzyny  @relation(fields: [id_druzyny], references: [id_druzyny], map: "fk_rejestracje_druzyna")
 

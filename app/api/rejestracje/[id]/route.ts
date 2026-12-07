@@ -9,6 +9,7 @@ type RouteContext = {
 type UpdateRejestracjaBody = {
   id_organizatora?: number;
   status_rejestracji?: string;
+  powod_odrzucenia?: string | null;
 };
 
 const DOZWOLONE_DECYZJE = ["Zaakceptowana", "Odrzucona"];
@@ -40,6 +41,10 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     const body = (await req.json()) as UpdateRejestracjaBody;
     const idOrganizatora = Number(body.id_organizatora);
     const nowyStatus = body.status_rejestracji?.trim();
+    const powodOdrzucenia =
+      nowyStatus === "Odrzucona"
+        ? body.powod_odrzucenia?.trim().slice(0, 255) || null
+        : null;
 
     if (
       !Number.isInteger(idOrganizatora) ||
@@ -185,7 +190,10 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
         id_turnieju: idTurnieju,
         id_druzyny: idDruzyny,
       },
-      data: { status_rejestracji: nowyStatus },
+      data: {
+        status_rejestracji: nowyStatus,
+        powod_odrzucenia: powodOdrzucenia,
+      },
     });
 
     return NextResponse.json(
@@ -196,6 +204,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
           id_turnieju: idTurnieju,
           id_druzyny: idDruzyny,
           status_rejestracji: nowyStatus,
+          powod_odrzucenia: powodOdrzucenia,
         },
       },
       { status: 200 }
