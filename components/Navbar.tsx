@@ -1,11 +1,17 @@
 // components/Navbar.tsx
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const { user, wyloguj } = useAuth();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   return (
     <nav className="bg-slate-900 border-b border-slate-800 px-6 py-4 text-white">
@@ -14,7 +20,7 @@ export default function Navbar() {
           <Link href="/" className="text-lg font-bold text-blue-400 tracking-wide">
             TURNIEJKOWO
           </Link>
-          {user?.nazwa_roli === 'Organizator' && (
+          {mounted && user?.nazwa_roli === 'Organizator' && (
             <>
               <Link
                 href="/turnieje/nowy"
@@ -36,7 +42,7 @@ export default function Navbar() {
               </Link>
             </>
           )}
-          {user?.nazwa_roli === 'Trener' && (
+          {mounted && user?.nazwa_roli === 'Trener' && (
             user.id_druzyny === null ? (
               <Link
                 href="/druzyny/nowy"
@@ -53,7 +59,7 @@ export default function Navbar() {
               </Link>
             )
           )}
-          {(user?.nazwa_roli === 'Trener' || user?.nazwa_roli === 'Organizator') && (
+          {mounted && (user?.nazwa_roli === 'Trener' || user?.nazwa_roli === 'Organizator') && (
             <Link
               href="/rejestracje"
               className="text-sm text-slate-300 hover:text-white"
@@ -61,11 +67,10 @@ export default function Navbar() {
               Zgłoszenia
             </Link>
           )}
-          
         </div>
 
         <div>
-          {user ? (
+          {mounted && user ? (
             <div className="flex items-center gap-4">
               <div className="text-right text-xs">
                 <p className="font-semibold text-white">{user.nick}</p>
