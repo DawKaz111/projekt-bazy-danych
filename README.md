@@ -68,7 +68,10 @@ DATABASE_URL="mysql://UZYTKOWNIK:HASLO@HOST:PORT/NAZWA_BAZY"
 npx prisma generate
 npx prisma db push
 ```
-Aby dodać podstawowe role (`Widz`, `Gracz`, `Trener`, `Organizator`, `Administrator`), uruchom `npx tsx prisma/seed.ts`.
+Aby dodać podstawowe role (`Widz`, `Gracz`, `Trener`, `Organizator`, `Administrator`), uruchom:
+```bash
+npx tsx prisma/seed.ts
+```
 
 ### 4. Uruchomienie serwera deweloperskiego
 ```bash
