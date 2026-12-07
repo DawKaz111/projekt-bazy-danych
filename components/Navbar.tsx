@@ -53,6 +53,14 @@ export default function Navbar() {
               </Link>
             )
           )}
+          {(user?.nazwa_roli === 'Trener' || user?.nazwa_roli === 'Organizator') && (
+            <Link
+              href="/rejestracje"
+              className="text-sm text-slate-300 hover:text-white"
+            >
+              Zgłoszenia
+            </Link>
+          )}
           
         </div>
 
