@@ -43,8 +43,8 @@ Aplikacja webowa do organizacji i obsługi turniejów e-sportowych z relacyjną 
 ## Model bazy danych (`prisma/schema.prisma`)
 
 Schemat Prisma obejmuje 9 modeli:
-- `Role`, `Uzytkownicy`
-- `Druzyny`, `Ustawienia`, `Turnieje`, `Rejestracje`
+- `Role`, `Uzytkownicy`, `Druzyny`
+- `Ustawienia`, `Turnieje`, `Rejestracje`
 - `Mecze`, `Statystyki_meczu`, `Nagrody`
 
 ---
